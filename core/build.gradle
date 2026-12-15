@@ -1,0 +1,50 @@
+// Unit-test home for the version-independent implementation.
+// The same sources are compiled into every version subproject; this module exists
+// so the pure-Java logic can be tested without Minecraft or a launched game.
+plugins {
+    id 'java-library'
+}
+
+group = providers.gradleProperty('modGroup').get()
+version = providers.gradleProperty('modVersion').get()
+def loaderVersion = providers.gradleProperty('loaderVersion').get()
+def mixinVersion = providers.gradleProperty('mixinVersion').get()
+def asmVersion = providers.gradleProperty('asmVersion').get()
+
+repositories {
+    maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+    mavenCentral()
+}
+
+dependencies {
+    compileOnly "net.fabricmc:fabric-loader:${loaderVersion}"
+    compileOnly "net.fabricmc:sponge-mixin:${mixinVersion}"
+    compileOnly "org.ow2.asm:asm:${asmVersion}"
+    compileOnly "org.ow2.asm:asm-tree:${asmVersion}"
+
+    testImplementation "net.fabricmc:fabric-loader:${loaderVersion}"
+    testImplementation "net.fabricmc:sponge-mixin:${mixinVersion}"
+    testImplementation "org.ow2.asm:asm:${asmVersion}"
+    testImplementation "org.ow2.asm:asm-tree:${asmVersion}"
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging { events 'failed'; exceptionFormat = 'full' }
+    // Enables the UI preview render: -Pdontcrash.preview=<path/to.png>
+    if (project.hasProperty('dontcrash.preview')) {
+        systemProperty 'dontcrash.preview', project.property('dontcrash.preview')
+    }
+}

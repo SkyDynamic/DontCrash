@@ -1,0 +1,27 @@
+{
+  "v1_20_01": {
+    "mc": "1.20.1",
+    "javaVer": 17,
+    "yarnVersion": "1.20.1+build.10"
+  },
+  "v1_20_06": {
+    "mc": "1.20.6",
+    "javaVer": 21,
+    "yarnVersion": "1.20.6+build.3"
+  },
+  "v1_21_01": {
+    "mc": "1.21.1",
+    "javaVer": 21,
+    "yarnVersion": "1.21.1+build.3"
+  },
+  "v1_21_11": {
+    "mc": "1.21.11",
+    "javaVer": 21,
+    "yarnVersion": "1.21.11+build.6"
+  },
+  "v26_03": {
+    "mc": "26.3",
+    "javaVer": 25,
+    "yarnVersion": null
+  }
+}

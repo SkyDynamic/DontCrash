@@ -1,0 +1,236 @@
+plugins {
+    id 'fabric-loom' version '1.20.2' apply false
+}
+
+def modVersion = providers.gradleProperty('modVersion').get()
+def loaderVersion = providers.gradleProperty('loaderVersion').get()
+def modGroup = providers.gradleProperty('modGroup').get()
+def asmVersion = providers.gradleProperty('asmVersion').get()
+def byteBuddyVersion = providers.gradleProperty('byteBuddyVersion').get()
+def mixinVersion = providers.gradleProperty('mixinVersion').get()
+
+// Helper used by the 26.x runtime check: resolves the full Fabric Loader runtime class path
+// (loader + mixin + asm + ...) into build/loader-runtime, because 26.x has no Loom project to
+// assemble a launch for us.
+repositories {
+    maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+    mavenCentral()
+}
+
+configurations {
+    loaderRuntime
+}
+
+dependencies {
+    loaderRuntime "net.fabricmc:fabric-loader:${loaderVersion}"
+}
+
+tasks.register('copyLoaderRuntime', Copy) {
+    from configurations.loaderRuntime
+    into layout.buildDirectory.dir('loader-runtime')
+}
+
+def versionTargets = new groovy.json.JsonSlurper().parse(file('version.json'))
+
+versionTargets.each { projectName, cfg ->
+    if (rootProject.findProject(":$projectName") == null) {
+        return
+    }
+
+    // 26.x is special: Minecraft jars ship unobfuscated and Fabric publishes no intermediary
+    // for those versions, so the mod is compiled straight against the vanilla jar and shipped
+    // without remapping. Loom cannot express that (it always needs mappings), hence the
+    // separate, Loom-free path below.
+    if (cfg.mc.startsWith('26.')) {
+        project(":$projectName") { p ->
+            apply plugin: 'java'
+
+            group = modGroup
+            version = "${modVersion}+${cfg.mc}"
+            base.archivesName = "dontcrash-${cfg.mc}"
+
+            repositories {
+                maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+                mavenCentral()
+            }
+
+            def minecraftHome = "${System.getenv('APPDATA')}\\.minecraft"
+            def vanillaJar = file("${minecraftHome}\\versions\\${cfg.mc}\\${cfg.mc}.jar")
+            def librariesDir = file("${minecraftHome}\\libraries")
+
+            configurations {
+                embeddedLib { transitive = false }
+            }
+
+            dependencies {
+                compileOnly files(vanillaJar)
+                if (librariesDir.isDirectory()) {
+                    compileOnly fileTree(dir: librariesDir, include: ['**/*.jar'])
+                }
+                compileOnly "net.fabricmc:fabric-loader:${loaderVersion}"
+                compileOnly "net.fabricmc:sponge-mixin:${mixinVersion}"
+                compileOnly "org.ow2.asm:asm:${asmVersion}"
+                compileOnly "org.ow2.asm:asm-tree:${asmVersion}"
+                compileOnly "net.bytebuddy:byte-buddy-agent:${byteBuddyVersion}"
+
+                // Merged into the mod jar by the jar task below (see the comment in the Loom
+                // branch for why nested library jars do not work).
+                embeddedLib "net.bytebuddy:byte-buddy-agent:${byteBuddyVersion}"
+            }
+
+            java {
+                // 26.x targets Java 25; javac must be at least that new to read those class files.
+                toolchain {
+                    languageVersion = JavaLanguageVersion.of(cfg.javaVer as int)
+                }
+                withSourcesJar()
+            }
+
+            tasks.withType(JavaCompile).configureEach {
+                options.encoding = 'UTF-8'
+                // Target 21 deliberately: javac can still read the Java 25 class files of the
+                // 26.x jar, but emitting an older class version keeps the mixin classes below
+                // Mixin's compatibility ceiling and loadable everywhere.
+                options.release = 21
+            }
+
+            sourceSets.main.java.srcDir rootProject.file('core/src/main/java')
+            sourceSets.main.resources.srcDir rootProject.file('core/src/main/resources')
+
+            processResources {
+                inputs.property 'version', project.version
+                inputs.property 'mcdep', cfg.mc
+                filesMatching('fabric.mod.json') {
+                    expand 'version': project.version, 'mcdep': cfg.mc
+                }
+            }
+
+            jar {
+                dependsOn configurations.embeddedLib
+                manifest {
+                    attributes 'Premain-Class': 'io.github.skydynamic.dontcrash.agent.DontCrashAgent',
+                            'Can-Retransform-Classes': 'true'
+                }
+                from({ configurations.embeddedLib.collect { zipTree(it) } }) {
+                    exclude 'META-INF/MANIFEST.MF'
+                    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+                    exclude 'META-INF/versions/*/module-info.class'
+                }
+                preserveFileTimestamps = false
+                reproducibleFileOrder = true
+            }
+
+            tasks.matching { it.name == 'runClient' || it.name == 'runServer' }.configureEach {
+                jvmArgs '-Djdk.attach.allowAttachSelf=true'
+                jvmArgs '-Ddontcrash.debug=true', '-Ddontcrash.debug.dumpPatched=true'
+            }
+        }
+        return
+    }
+
+    project(":$projectName") { p ->
+        apply plugin: 'fabric-loom'
+        apply plugin: 'java'
+
+        group = modGroup
+        version = "${modVersion}+${cfg.mc}"
+        base.archivesName = "dontcrash-${cfg.mc}"
+
+        repositories {
+            maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+            mavenCentral()
+        }
+
+        configurations {
+            embeddedLib { transitive = false }
+        }
+
+        dependencies {
+            minecraft "com.mojang:minecraft:${cfg.mc}"
+            if (cfg.yarnVersion != null) {
+                mappings "net.fabricmc:yarn:${cfg.yarnVersion}:v2"
+            } else {
+                mappings loom.officialMojangMappings()
+            }
+            modImplementation "net.fabricmc:fabric-loader:${loaderVersion}"
+
+            // Self-attach client, invoked reflectively; see io.github.skydynamic.dontcrash.early.Attach.
+            //
+            // The library classes are merged into the mod jar instead of being added as nested
+            // jars: Fabric Loader treats "jars" entries as nested *mods* and requires metadata
+            // inside them, so a plain library jar listed there never reaches the class path
+            // (verified on 26.3: the hook reported "bytebuddy visible: false" and degraded).
+            // ASM is not bundled: every Fabric launch already has it on the class path because
+            // the loader itself cannot run without it.
+            compileOnly "net.bytebuddy:byte-buddy-agent:${byteBuddyVersion}"
+            runtimeOnly "net.bytebuddy:byte-buddy-agent:${byteBuddyVersion}"
+            embeddedLib "net.bytebuddy:byte-buddy-agent:${byteBuddyVersion}"
+
+            testImplementation platform('org.junit:junit-bom:5.11.4')
+            testImplementation 'org.junit.jupiter:junit-jupiter'
+            testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+        }
+
+        java {
+            toolchain {
+                languageVersion = JavaLanguageVersion.of(cfg.javaVer as int)
+            }
+            withSourcesJar()
+        }
+
+        tasks.withType(JavaCompile).configureEach {
+            options.release = cfg.javaVer as int
+            options.encoding = 'UTF-8'
+            options.compilerArgs << '-Xlint:-options'
+        }
+
+        // Shared, Minecraft-independent implementation compiled into every version jar.
+        sourceSets.main.java.srcDir rootProject.file('core/src/main/java')
+        sourceSets.main.resources.srcDir rootProject.file('core/src/main/resources')
+
+        loom {
+            mods {
+                dontcrash {
+                    sourceSet sourceSets.main
+                }
+            }
+        }
+
+        processResources {
+            inputs.property 'version', project.version
+            inputs.property 'mcdep', cfg.mc
+            filesMatching('fabric.mod.json') {
+                expand 'version': project.version, 'mcdep': cfg.mc
+            }
+        }
+
+        jar {
+            preserveFileTimestamps = false
+            reproducibleFileOrder = true
+            manifest {
+                attributes 'Premain-Class': 'io.github.skydynamic.dontcrash.agent.DontCrashAgent',
+                        'Can-Retransform-Classes': 'true'
+            }
+            // Merge the embedded library into the mod jar (see the dependency comment above).
+            from({ configurations.embeddedLib.collect { zipTree(it) } }) {
+                exclude 'META-INF/MANIFEST.MF'
+                exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+                exclude 'META-INF/versions/*/module-info.class'
+            }
+        }
+
+        // Self-attach is refused unless the JVM is told otherwise; the shipped mod documents
+        // this as a launcher-side recommendation, development runs set it here.
+        tasks.named('remapJar') {
+            manifest {
+                attributes 'Premain-Class': 'io.github.skydynamic.dontcrash.agent.DontCrashAgent',
+                        'Can-Retransform-Classes': 'true'
+            }
+        }
+
+        tasks.matching { it.name == 'runClient' || it.name == 'runServer' }.configureEach {
+            jvmArgs '-Djdk.attach.allowAttachSelf=true'
+            jvmArgs '-Ddontcrash.debug=true', '-Ddontcrash.debug.dumpPatched=true'
+        }
+    }
+}

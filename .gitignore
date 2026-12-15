@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+run/
+.dontcrash/
+.dumps/
+.idea/
+*.iml
+out/
+logs/
+.archCheck/
