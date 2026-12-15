@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-missing-class",
+  "version": "1.0.0",
+  "name": "Fixture: missing class",
+  "description": "Test fixture that references a class which is not shipped in the jar.",
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.skydynamic.dontcrash.fixture.MissingClassFixture"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0"
+  }
+}

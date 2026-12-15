@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-static-init",
+  "version": "1.0.0",
+  "name": "Fixture: static init crash",
+  "description": "Test fixture that throws from its initializer's static block.",
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.skydynamic.dontcrash.fixture.StaticInitFixture"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0"
+  }
+}

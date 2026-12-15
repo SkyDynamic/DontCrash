@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-conflict-a",
+  "version": "1.0.0",
+  "name": "Fixture: conflict partner A",
+  "description": "Calls into fixture-conflict-b and dies there, producing a two-mod conflict.",
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.skydynamic.dontcrash.fixture.ConflictFixture"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "fixture-conflict-b": ">=1.0.0"
+  }
+}

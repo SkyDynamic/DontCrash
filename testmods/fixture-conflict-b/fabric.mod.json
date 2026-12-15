@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-conflict-b",
+  "version": "1.0.0",
+  "name": "Fixture: conflict partner B",
+  "description": "Provides a class that throws; used to produce a two-mod conflict report.",
+  "license": "MIT",
+  "environment": "*",
+  "depends": {
+    "fabricloader": ">=0.16.0"
+  }
+}
