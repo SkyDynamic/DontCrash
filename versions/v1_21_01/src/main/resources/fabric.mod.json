@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "dontcrash",
+  "version": "${version}",
+  "name": "DontCrash",
+  "description": "Catches mod load failures before they can kill the launch, records the offending mod and root cause, and arbitrates explicit mod conflicts.",
+  "authors": [
+    "DontCrash"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.skydynamic.dontcrash.DontCrashMod"
+    ]
+  },
+  "mixins": [
+    "dontcrash.client.mixins.json"
+  ],
+  "languageAdapters": {
+    "dontcrash:early": "io.github.skydynamic.dontcrash.early.EarlyLanguageAdapter"
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~${mcdep}",
+    "java": ">=21"
+  }
+}
